@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kanban Board</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom Styles for a better look and feel */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Styling for the task cards */
+        .task-card {
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .task-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+
+        /* Class added to a card when it is being dragged */
+        .dragging {
+            opacity: 0.5;
+            transform: rotate(3deg);
+        }
+        
+        /* Visual feedback for columns when a card is dragged over them */
+        .drag-over {
+            background-color: #f0f9ff; /* A light blue to indicate a drop zone */
+            border-style: dashed;
+            border-color: #3b82f6;
+        }
+        
+        /* Smooth scrolling for Kanban columns on smaller screens */
+        .kanban-columns {
+            -ms-overflow-style: none;  /* IE and Edge */
+            scrollbar-width: none;  /* Firefox */
+        }
+
+        .kanban-columns::-webkit-scrollbar {
+            display: none; /* Chrome, Safari, and Opera */
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+        
+        <!-- Header and Task Creation Form -->
+        <header class="mb-8">
+            <h1 class="text-4xl font-bold text-center text-gray-700 mb-4">Kanban Board</h1>
+            <div class="max-w-xl mx-auto bg-white p-6 rounded-xl shadow-md">
+                <form id="add-task-form">
+                    <div class="mb-4">
+                        <label for="task-title" class="block text-gray-700 text-sm font-bold mb-2">Task Title</label>
+                        <input type="text" id="task-title" name="task-title" placeholder="e.g., Design the new homepage" class="shadow appearance-none border rounded-lg w-full py-3 px-4 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                    <div class="mb-4">
+                        <label for="task-description" class="block text-gray-700 text-sm font-bold mb-2">Task Description</label>
+                        <textarea id="task-description" name="task-description" placeholder="Add more details about the task..." rows="3" class="shadow appearance-none border rounded-lg w-full py-3 px-4 text-gray-700 leading-tight focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                    </div>
+                    <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-lg focus:outline-none focus:shadow-outline transition-colors duration-200">
+                        Add Task
+                    </button>
+                </form>
+            </div>
+        </header>
+
+        <!-- Kanban Board Columns -->
+        <main class="grid grid-cols-1 md:grid-cols-3 gap-6 kanban-columns">
+            <!-- To Do Column -->
+            <div id="todo" class="kanban-column bg-gray-200 rounded-xl p-4">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4 pb-2 border-b-4 border-red-400">To Do</h2>
+                <div id="todo-tasks" class="task-list min-h-[200px] rounded-lg transition-colors duration-200"></div>
+            </div>
+
+            <!-- In Progress Column -->
+            <div id="inprogress" class="kanban-column bg-gray-200 rounded-xl p-4">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4 pb-2 border-b-4 border-yellow-400">In Progress</h2>
+                <div id="inprogress-tasks" class="task-list min-h-[200px] rounded-lg transition-colors duration-200"></div>
+            </div>
+
+            <!-- Done Column -->
+            <div id="done" class="kanban-column bg-gray-200 rounded-xl p-4">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4 pb-2 border-b-4 border-green-400">Done</h2>
+                <div id="done-tasks" class="task-list min-h-[200px] rounded-lg transition-colors duration-200"></div>
+            </div>
+        </main>
+
+    </div>
+
+    <script type="module">
+        /**
+         * ----------------------------------------------------------------
+         * Kanban Board Application Script
+         * ----------------------------------------------------------------
+         * This script manages the entire functionality of the Kanban board.
+         * To adhere to best practices within a single-file constraint, the code is
+         * structured into logical "modules" (as objects) to ensure Separation of Concerns.
+         * * - `Storage`: Handles all interactions with browser Local Storage.
+         * - `UI`: Manages all DOM manipulations and rendering.
+         * - `DragDrop`: Contains the logic for drag-and-drop functionality.
+         * - `App`: The main application controller that initializes the board and handles events.
+         * ----------------------------------------------------------------
+         */
+
+        // Reusable Utility Function
+        const $ = (selector) => document.querySelector(selector);
+
+        /**
+         * @module Storage
+         * @description Manages loading from and saving to Local Storage.
+         */
+        const Storage = {
+            STORAGE_KEY: 'kanban-tasks',
+
+            /**
+             * Loads tasks from Local Storage.
+             * @returns {Array} An array of task objects.
+             */
+            loadTasks() {
+                const tasksJSON = localStorage.getItem(this.STORAGE_KEY);
+                // Return parsed tasks or a default empty structure if none exist.
+                return tasksJSON ? JSON.parse(tasksJSON) : { todo: [], inprogress: [], done: [] };
+            },
+
+            /**
+             * Saves the entire state of tasks to Local Storage.
+             * @param {Object} tasks - An object with keys for each column ('todo', 'inprogress', 'done').
+             */
+            saveTasks(tasks) {
+                localStorage.setItem(this.STORAGE_KEY, JSON.stringify(tasks));
+            }
+        };
+
+        /**
+         * @module UI
+         * @description Handles rendering tasks and updating the DOM.
+         */
+        const UI = {
+            /**
+             * Creates a DOM element for a single task.
+             * @param {Object} task - The task object containing id, title, and description.
+             * @returns {HTMLElement} The created task card element.
+             */
+            createTaskElement(task) {
+                const card = document.createElement('div');
+                card.className = 'task-card bg-white p-4 mb-3 rounded-lg shadow-sm cursor-grab active:cursor-grabbing';
+                card.setAttribute('draggable', true);
+                card.dataset.id = task.id;
+
+                const title = document.createElement('h3');
+                title.className = 'font-semibold mb-1';
+                title.textContent = task.title;
+                card.appendChild(title);
+
+                if (task.description) {
+                    const description = document.createElement('p');
+                    description.className = 'text-sm text-gray-600';
+                    description.textContent = task.description;
+                    card.appendChild(description);
+                }
+
+                // Add drag listeners to the new card
+                card.addEventListener('dragstart', DragDrop.handleDragStart);
+
+                return card;
+            },
+
+            /**
+             * Renders all tasks on the board from the state object.
+             * @param {Object} tasks - The main tasks object from storage.
+             */
+            renderBoard(tasks) {
+                const columns = {
+                    todo: $('#todo-tasks'),
+                    inprogress: $('#inprogress-tasks'),
+                    done: $('#done-tasks')
+                };
+
+                // Clear all columns before rendering
+                Object.values(columns).forEach(column => column.innerHTML = '');
+
+                // Create and append task elements to their respective columns
+                for (const columnKey in tasks) {
+                    if (tasks.hasOwnProperty(columnKey)) {
+                        tasks[columnKey].forEach(task => {
+                            const taskElement = this.createTaskElement(task);
+                            columns[columnKey].appendChild(taskElement);
+                        });
+                    }
+                }
+            }
+        };
+
+        /**
+         * @module DragDrop
+         * @description Manages all drag and drop event handling.
+         */
+        const DragDrop = {
+            draggedElement: null,
+
+            handleDragStart(event) {
+                // Store a reference to the dragged element and its ID
+                DragDrop.draggedElement = event.target;
+                event.dataTransfer.setData('text/plain', event.target.dataset.id);
+                // Apply styling to the dragged element
+                setTimeout(() => event.target.classList.add('dragging'), 0);
+            },
+
+            handleDragOver(event) {
+                // Prevent default behavior to allow dropping
+                event.preventDefault();
+                const dropZone = event.target.closest('.task-list');
+                if (dropZone) {
+                    dropZone.parentElement.classList.add('drag-over');
+                }
+            },
+            
+            handleDragLeave(event) {
+                const dropZone = event.target.closest('.kanban-column');
+                 if (dropZone) {
+                    dropZone.classList.remove('drag-over');
+                }
+            },
+
+            handleDrop(event) {
+                event.preventDefault();
+                const dropZoneColumn = event.target.closest('.kanban-column');
+                if (!dropZoneColumn) return;
+                
+                dropZoneColumn.classList.remove('drag-over');
+
+                const taskId = event.dataTransfer.getData('text/plain');
+                const newStatus = dropZoneColumn.id; // e.g., 'todo', 'inprogress', 'done'
+                
+                if (DragDrop.draggedElement) {
+                    DragDrop.draggedElement.classList.remove('dragging');
+                }
+
+                // Update the state
+                const tasks = Storage.loadTasks();
+                let taskToMove;
+                let originalStatus;
+
+                // Find the task and its original column
+                for (const status in tasks) {
+                    const taskIndex = tasks[status].findIndex(t => t.id == taskId);
+                    if (taskIndex > -1) {
+                        originalStatus = status;
+                        [taskToMove] = tasks[status].splice(taskIndex, 1);
+                        break;
+                    }
+                }
+
+                // If task found, move it to the new column
+                if (taskToMove && originalStatus !== newStatus) {
+                    tasks[newStatus].push(taskToMove);
+                    Storage.saveTasks(tasks);
+                    UI.renderBoard(tasks); // Re-render the entire board to reflect the change
+                } else if(taskToMove) {
+                    // if dropped in the same column, just put it back
+                    tasks[originalStatus].push(taskToMove);
+                }
+                
+                DragDrop.draggedElement = null;
+            },
+
+            addListeners() {
+                const columns = document.querySelectorAll('.kanban-column');
+                columns.forEach(column => {
+                    column.addEventListener('dragover', this.handleDragOver);
+                    column.addEventListener('dragleave', this.handleDragLeave);
+                    column.addEventListener('drop', this.handleDrop);
+                });
+            }
+        };
+        
+        /**
+         * @module App
+         * @description Main application controller.
+         */
+        const App = {
+            init() {
+                this.addEventListeners();
+                DragDrop.addListeners();
+                const tasks = Storage.loadTasks();
+                UI.renderBoard(tasks);
+                console.log("Kanban Board Initialized.");
+            },
+
+            addEventListeners() {
+                const form = $('#add-task-form');
+                form.addEventListener('submit', this.handleAddTask);
+            },
+
+            handleAddTask(event) {
+                event.preventDefault();
+
+                const titleInput = $('#task-title');
+                const descriptionInput = $('#task-description');
+                
+                const title = titleInput.value.trim();
+                const description = descriptionInput.value.trim();
+
+                if (!title) {
+                    alert("Task title cannot be empty.");
+                    return;
+                }
+
+                const newTask = {
+                    id: Date.now().toString(),
+                    title,
+                    description,
+                };
+
+                const tasks = Storage.loadTasks();
+                tasks.todo.push(newTask); // Add new task to the 'To Do' column
+                Storage.saveTasks(tasks);
+                
+                UI.renderBoard(tasks); // Re-render the board with the new task
+
+                // Clear form fields
+                titleInput.value = '';
+                descriptionInput.value = '';
+            }
+        };
+
+        // Initialize the application once the DOM is fully loaded
+        document.addEventListener('DOMContentLoaded', () => App.init());
+
+    </script>
+</body>
+</html>
